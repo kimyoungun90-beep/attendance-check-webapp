@@ -4,7 +4,14 @@
 'use strict';
 const $=id=>document.getElementById(id), xml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
 const text=b=>fflate.strFromU8(b), bytes=s=>fflate.strToU8(s), col=n=>XLSX.utils.encode_col(n);let lastChecks=[];
-function cellXML(address,value,attrs='',formula=''){attrs=attrs.replace(/\s(?:r|t)="[^"]*"/g,'').replace(/\/\s*$/,'');if((value===''||value==null)&&!formula)return `<c r="${address}"${attrs}/>`;const numeric=typeof value==='number';return `<c r="${address}"${attrs}${numeric?'':' t="'+(formula?'str':'inlineStr')+'"'}>${formula?`<f>${xml(formula)}</f>`:''}${numeric||formula?`<v>${xml(value)}</v>`:`<is><t xml:space="preserve">${xml(value)}</t></is>`}</c>`;}
+function cellXML(address,value,attrs='',formula=''){attrs=attrs.replace(/\s(?:r|t)="[^"]*"/g,'').replace(/\/\s*$/,'');
+ if(value&&typeof value==='object'&&value.zenielRichMemo===true){
+  // Plain memo text is not rewritten; only lines beginning "확인 필요:" are red.
+  const chunks=String(value.text||'').split(/(^확인 필요:[^\r\n]*$)/gm).filter(x=>x!=='');
+  const runs=chunks.map(x=>'<r>'+(x.startsWith('확인 필요:')?'<rPr><rFont val="맑은 고딕"/><b/><color rgb="FFFF0000"/></rPr>':'')+'<t xml:space="preserve">'+xml(x)+'</t></r>').join('');
+  return '<c r="'+address+'"'+attrs+' t="inlineStr"><is>'+runs+'</is></c>';
+ }
+ if((value===''||value==null)&&!formula)return `<c r="${address}"${attrs}/>`;const numeric=typeof value==='number';return `<c r="${address}"${attrs}${numeric?'':' t="'+(formula?'str':'inlineStr')+'"'}>${formula?`<f>${xml(formula)}</f>`:''}${numeric||formula?`<v>${xml(value)}</v>`:`<is><t xml:space="preserve">${xml(value)}</t></is>`}</c>`;}
 function replaceCells(source,changes,keepFormulas={}){
  source=window.ZenielXlsxPerformance.normalizeWorksheet(source).xml;
  const byRow=new Map();for(const [address,value]of Object.entries(changes)){const match=address.match(/^([A-Z]+)([1-9][0-9]*)$/);if(!match)throw Error('유효하지 않은 셀 주소: '+address);const row=Number(match[2]);if(!byRow.has(row))byRow.set(row,new Map());byRow.get(row).set(address,value);}
@@ -15,7 +22,16 @@ function replaceCells(source,changes,keepFormulas={}){
    cells.push({col:XLSX.utils.decode_cell(address).c,xml:cell});
   }
   for(const [address,value]of pending){const f=typeof keepFormulas[address]==='string'?keepFormulas[address]:'';cells.push({col:XLSX.utils.decode_cell(address).c,xml:cellXML(address,value,'',f)});}
-  cells.sort((a,b)=>a.col-b.col);const extras=body.replace(cellPattern,'');return `<row${attrs.replace(/\/\s*$/,'')}>${cells.map(c=>c.xml).join('')}${extras}</row>`;
+  cells.sort((a,b)=>a.col-b.col);const extras=body.replace(cellPattern,'');
+  // Show the appended verification line without hiding it inside a 15pt row.
+  let rowAttrs=attrs.replace(/\/\s*$/,'');
+  const memo=[...Object.entries(changes)].find(([cell,val])=>cell==='BU'+row&&val&&typeof val==='object'&&val.zenielRichMemo);
+  if(memo){
+    const count=String(memo[1].text).split(/\r?\n/).length,pt=Math.min(135,Math.max(30,count*17));
+    rowAttrs=/\bht="[^"]*"/.test(rowAttrs)?rowAttrs.replace(/\bht="[^"]*"/,'ht="'+pt+'"'):rowAttrs+' ht="'+pt+'"';
+    if(!/\bcustomHeight="/.test(rowAttrs))rowAttrs+=' customHeight="1"';
+  }
+  return `<row${rowAttrs}>${cells.map(c=>c.xml).join('')}${extras}</row>`;
  });
  if(byRow.size)throw Error('마감 양식에 필요한 행이 없습니다: '+[...byRow.keys()].join(', '));return result;
 }
@@ -66,13 +82,37 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
  values.set(id,dayValues);if(p){mxChanges['B'+row]=W.manager(p.store);mxChanges['E'+row]=p.store.replace('코스트코','').trim();mxChanges['G'+row]=p.name;if(state.hires?.[id])mxChanges['H'+row]=Math.round((Date.parse(state.hires[id]+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000);}else for(const c of ['B','C','D','E','F','G','H','I'])mxChanges[c+row]='';
  if(!keepManual){for(const c of ['BE','BR','BS','BT'])mxChanges[c+row]='';}
  if(p){
-  const noted=priorNotes.get(id),existing=mx['BU'+row]?.v;
-  if(noted){
-   const current=typeof existing==='string'?existing.trim():'';
-   const combined=!current?noted:(current.includes(noted)?current:noted+'\n'+current);
-   mxChanges['BU'+row]=combined;
-   lastChecks.push([month,p.store,id,p.name,'BU',current,combined,'전월 비고 이월','동일 사번 기준 원문 유지']);
+  // Copy the prior month's BU value byte-for-byte as a string: no interpretation,
+  // no combining with the current template's different memo, no auto-correction.
+  const previousText=priorNotes.has(id)?priorNotes.get(id):null;
+  const templateText=typeof mx['BU'+row]?.v==='string'?mx['BU'+row].v:'';
+  const memoText=previousText!==null?previousText:templateText;
+  if(previousText!==null){
+    lastChecks.push([month,p.store,id,p.name,'BU',templateText,previousText,'전월 비고 원문 이월','동일 사번의 BU 글자 그대로 복사']);
   }
+  const alerts=[],dateCutoff=d.cutoff&&d.cutoff.startsWith(month)?d.cutoff:month+'-'+String(days).padStart(2,'0');
+  for(let day=1;day<=days;day++){
+    const date=month+'-'+String(day).padStart(2,'0');
+    if(date>dateCutoff)continue;
+    const planDay=planned.get(id+'|'+date),attendanceDay=att.get(id+'|'+date);
+    const hasClock=attendanceDay?.inTime!=null,planValue=planDay?.value||'';
+    const kind=planDay?A.vacationType(planValue).kind:'';
+    const dateLabel=String(+month.slice(5))+'/'+String(day).padStart(2,'0');
+    if(hasClock&&['휴무','대체휴일','연차'].includes(kind)){
+      alerts.push(dateLabel+' 계획 '+planValue+' / 출근 기록 '+tf(attendanceDay.inTime)+' 병존');
+    }else if(hasClock&&!planDay){
+      alerts.push(dateLabel+' 출근 기록은 있으나 근무계획 미등록');
+    }else if(planDay&&kind==='근무'&&!hasClock){
+      alerts.push(dateLabel+' 근무계획 '+planValue+' / 출근 기록 미등록');
+    }
+  }
+  const unique=[...new Set(alerts)],existingLines=new Set(String(memoText).split(/\r?\n/));
+  const toAdd=unique.map(v=>'확인 필요: '+v).filter(v=>!existingLines.has(v));
+  const finalMemo=String(memoText)+(toAdd.length?(memoText&&!String(memoText).endsWith('\n')?'\n':'')+toAdd.join('\n'):'');
+  if(finalMemo!==''||previousText!==null){
+    mxChanges['BU'+row]=toAdd.length||finalMemo.split(/(^확인 필요:[^\r\n]*$)/gm).length>1?{zenielRichMemo:true,text:finalMemo}:finalMemo;
+  }
+  for(const item of toAdd)lastChecks.push([month,p.store,id,p.name,'BU',memoText,item,'확인 필요','실제 계획과 출근 기록 상충 · 오류 확정 아님']);
  }else mxChanges['BU'+row]='';
  // All BC~BQ count fields derive from current month's displayed MX daily cells.
  if(p){
@@ -103,8 +143,8 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
    mxChanges[c+row]=v;mxFormulas[c+row]=f;
    lastChecks.push([month,p.store,id,p.name,c,old,v,status,'MX 날짜별 근태 상태 재계산']);
   }
-  lastChecks.push([month,p.store,id,p.name,'BE',be,be,be===''?'발생 기준 확인 필요':'수기 발생 기준','공휴일 발생일·입사일 확인']);
-  if(typeof be==='number'&&be<used)lastChecks.push([month,p.store,id,p.name,'BG',be-used,be-used,'잔여 음수 확인','BE와 BF 점검']);
+  lastChecks.push([month,p.store,id,p.name,'BE',be,be,be===''?'발생기준 별도관리':'수기 발생 기준','발생·선사용은 담당자 기준 유지(음수도 오류로 단정하지 않음)']);
+  // Negative BG may represent valid advance use of a future substitute-holiday entitlement.
  }
  // Preserve other workbook formulas (but not the columns recalculated above).
  for(const [address,cell]of Object.entries(mx)){
