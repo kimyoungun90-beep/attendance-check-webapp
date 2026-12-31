@@ -3,7 +3,7 @@
 (() => {
 'use strict';
 const $=id=>document.getElementById(id), xml=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
-const text=b=>fflate.strFromU8(b), bytes=s=>fflate.strToU8(s), col=n=>XLSX.utils.encode_col(n);
+const text=b=>fflate.strFromU8(b), bytes=s=>fflate.strToU8(s), col=n=>XLSX.utils.encode_col(n);let lastChecks=[];
 function cellXML(address,value,attrs='',formula=''){attrs=attrs.replace(/\s(?:r|t)="[^"]*"/g,'').replace(/\/\s*$/,'');if((value===''||value==null)&&!formula)return `<c r="${address}"${attrs}/>`;const numeric=typeof value==='number';return `<c r="${address}"${attrs}${numeric?'':' t="'+(formula?'str':'inlineStr')+'"'}>${formula?`<f>${xml(formula)}</f>`:''}${numeric||formula?`<v>${xml(value)}</v>`:`<is><t xml:space="preserve">${xml(value)}</t></is>`}</c>`;}
 function replaceCells(source,changes,keepFormulas={}){
  source=window.ZenielXlsxPerformance.normalizeWorksheet(source).xml;
@@ -27,7 +27,7 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
  const wbXML=text(zip['xl/workbook.xml']),rels=text(zip['xl/_rels/workbook.xml.rels']),paths={};for(const m of wbXML.matchAll(/<sheet\b([^>]+)\/?\s*>/g)){const name=m[1].match(/\bname="([^"]+)"/)?.[1],rid=m[1].match(/\br:id="([^"]+)"/)?.[1];const rel=[...rels.matchAll(/<Relationship\b([^>]+)\/?\s*>/g)].find(x=>x[1].match(/\bId="([^"]+)"/)?.[1]===rid);if(name&&rel){let target=rel[1].match(/\bTarget="([^"]+)"/)?.[1];paths[name]=target.startsWith('/')?target.slice(1):'xl/'+target;}}
  const mx=template.Sheets.MX,roster=new Map();for(const [address,c]of Object.entries(mx))if(/^F[0-9]+$/.test(address)&&/^E[0-9]+/.test(String(c.v)))roster.set(String(c.v),Number(address.slice(1)));
  const people=new Map(d.plan.map(p=>[p.id,p]));let missing=[...people.keys()].filter(id=>!roster.has(id));if(missing.length)throw Error(`마감 양식에 없는 사번 ${missing.length}명: ${missing.join(', ')}. 인원 정보가 갱신된 양식이 필요합니다.`);
- const sameMonth=String(mx.M7?.v||'').slice(0,6)===month.replace('-','');
+ lastChecks=[];const sameMonth=String(mx.M7?.v||'').slice(0,6)===month.replace('-','');
  const priorMX=previousWorkbook?.Sheets?.MX||(!sameMonth?mx:null);
  const priorNotes=new Map();
  if(priorMX)for(const [addr,cell]of Object.entries(priorMX)){
@@ -48,8 +48,48 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
   const noted=priorNotes.get(id),existing=mx['BU'+row]?.v;
   if(noted&&(!sameMonth||!String(existing||'').trim()))mxChanges['BU'+row]=noted;
  }else mxChanges['BU'+row]='';
- // Existing formulas remain verbatim; only their saved display results are refreshed.
- for(const [address,cell]of Object.entries(mx)){if(!cell.f||!address.endsWith(String(row))||XLSX.utils.decode_cell(address).r!==row-1)continue;const f=cell.f;let value;const matches=[...f.matchAll(/"([^"]*)"/g)].map(m=>m[1]);if(/^COUNTIFS?\(/i.test(f)){value=dayValues.filter(v=>matches.every(t=>t.startsWith('<>')?v!==t.slice(2):v===t)).length;}else if(f===`BE${row}-BF${row}`){value=(keepManual?Number(mx['BE'+row]?.v)||0:0)-(mxChanges['BF'+row]||dayValues.filter(v=>v==='대체휴무').length);}else if(f===`BC${row}+BH${row}-BJ${row}`){value=dayValues.filter(v=>v==='대체휴무'||v==='휴무').length-dayValues.filter(v=>v==='출근').length;}if(value!==undefined){mxChanges[address]=value;mxFormulas[address]=true;}}
+ // All BC~BQ count fields derive from current month's displayed MX daily cells.
+ if(p){
+  const real=dayValues.slice(0,days),rng=`$M${row}:$${col(days+11)}${row}`;
+  const eq=v=>real.filter(x=>String(x||'').trim()===v).length;
+  const full=eq('대체휴무'),half=eq('대체휴무0.5')+eq('대체휴무(0.5)');
+  const rest=eq('휴무'),used=full+half*.5;
+  const work=real.filter(v=>{const z=String(v||'');return z.length===5&&z[2]===':'&&!Number.isNaN(Number(z.slice(0,2)))&&!Number.isNaN(Number(z.slice(3)))||z==='출근'||z==='출근미등록';}).length;
+  const be=keepManual?mx['BE'+row]?.v:'';
+  const fields=[
+   ['BC',full,`COUNTIF(${rng},"대체휴무")`],
+   ['BD',work,`COUNTIF(${rng},"??:??")+COUNTIF(${rng},"출근")+COUNTIF(${rng},"출근미등록")`],
+   ['BF',used,`BC${row}+BI${row}*0.5`],
+   ['BH',rest,`COUNTIF(${rng},"휴무")`],
+   ['BI',half,`COUNTIF(${rng},"대체휴무0.5")+COUNTIF(${rng},"대체휴무(0.5)")`],
+   ['BJ',eq('출근'),`COUNTIF(${rng},"출근")`],
+   ['BK',eq('교육')+eq('해외연수'),`COUNTIF(${rng},"교육")+COUNTIF(${rng},"해외연수")`],
+   ['BL',eq('반차')+eq('오전반차')+eq('오후반차'),`COUNTIF(${rng},"*반차")`],
+   ['BM',eq('연차'),`COUNTIF(${rng},"연차")`],
+   ['BN',eq('공가'),`COUNTIF(${rng},"공가")`],
+   ['BO',eq('무급휴무')+eq('무급휴가'),`COUNTIF(${rng},"무급휴무")+COUNTIF(${rng},"무급휴가")`],
+   ['BP',eq('경조')+eq('경조사')+eq('경조휴가'),`COUNTIF(${rng},"경조")+COUNTIF(${rng},"경조사")+COUNTIF(${rng},"경조휴가")`],
+   ['BQ',full+rest-eq('출근'),`BC${row}+BH${row}-BJ${row}`],
+   ['BG',typeof be==='number'?be-used:'',`IF(BE${row}="","",BE${row}-BF${row})`]
+  ];
+  for(const [c,v,f]of fields){
+   const old=mx[c+row]?.v??'',status=old===''?'원본 수량 미입력':typeof old==='number'&&typeof v==='number'&&Math.abs(old-v)<.00001?'일치':'자동 재계산';
+   mxChanges[c+row]=v;mxFormulas[c+row]=f;
+   lastChecks.push([month,p.store,id,p.name,c,old,v,status,'MX 날짜별 근태 상태 재계산']);
+  }
+  lastChecks.push([month,p.store,id,p.name,'BE',be,be,be===''?'발생 기준 확인 필요':'수기 발생 기준','공휴일 발생일·입사일 확인']);
+  if(typeof be==='number'&&be<used)lastChecks.push([month,p.store,id,p.name,'BG',be-used,be-used,'잔여 음수 확인','BE와 BF 점검']);
+ }
+ // Preserve other workbook formulas (but not the columns recalculated above).
+ for(const [address,cell]of Object.entries(mx)){
+  if(!cell.f||!address.endsWith(String(row))||XLSX.utils.decode_cell(address).r!==row-1)continue;
+  if(mxFormulas[address])continue;
+  const f=cell.f,matches=[...f.matchAll(/"([^"]*)"/g)].map(x=>x[1]);let value;
+  const up=f.toUpperCase();
+  if(up.startsWith('COUNTIF(')||up.startsWith('COUNTIFS('))value=dayValues.filter(v=>matches.every(t=>t.startsWith('<>')?v!==t.slice(2):v===t)).length;
+  if(value!==undefined){mxChanges[address]=value;mxFormulas[address]=true;}
+ }
+
  }
  for(let day=1;day<=31;day++){mxChanges[col(day+11)+'7']=day<=days?Number(month.replace('-','')+String(day).padStart(2,'0')):'';mxChanges[col(day+11)+'8']=day<=days?['일','월','화','수','목','금','토'][new Date(+month.slice(0,4),+month.slice(5)-1,day).getDay()]:'';s3Changes[col(day+8)+'5']=day<=days?Number(month.replace('-','')+String(day).padStart(2,'0')):'';}
  mxChanges.B4=`■${month.slice(0,4)}년 ${+month.slice(5)}월 MX 큐레이터 출퇴근현황`;if(!sameMonth){mxChanges.B5='※ 대체휴무 기준과 수기 확인란을 입력한 후 마감하세요.';mxChanges.I6='입사일 확인';mxChanges.BE7=`${+month.slice(5)}월 기준\n대체휴무`;mxChanges.BF7=`${+month.slice(5)}월 사용\n대체휴무`;}
