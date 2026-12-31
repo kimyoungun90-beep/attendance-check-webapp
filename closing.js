@@ -46,7 +46,10 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
  if(!keepManual){for(const c of ['BE','BR','BS','BT'])mxChanges[c+row]='';}
  if(p){
   const noted=priorNotes.get(id),existing=mx['BU'+row]?.v;
-  if(noted&&(!sameMonth||!String(existing||'').trim()))mxChanges['BU'+row]=noted;
+  if(noted){
+   const current=typeof existing==='string'?existing.trim():'';
+   mxChanges['BU'+row]=!current?noted:(current.includes(noted)?current:noted+'\\n'+current);
+  }
  }else mxChanges['BU'+row]='';
  // All BC~BQ count fields derive from current month's displayed MX daily cells.
  if(p){
