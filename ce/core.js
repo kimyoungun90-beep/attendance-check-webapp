@@ -32,10 +32,10 @@ function analyze({people,attendance=[],leaves=[],hours={},month,cutoff,modified=
  const max=monthDays(month),end=iso(+month.slice(0,4),+month.slice(5),max),limit=cutoff&&cutoff<end?cutoff:end;
  let issues=initialIssues.slice(),byId=new Map(people.map(p=>[p.id,p])),byName=new Map();people.forEach(p=>{let x=byName.get(p.name)||[];x.push(p);byName.set(p.name,x)});
  let att=new Map();for(const r of attendance){if(r.date.slice(0,7)!==month)continue;let p=byId.get(r.id);if(!p){let opts=byName.get(r.name)||[];if(!r.id&&opts.length===1)p=opts[0];}
-  if(!p){issues.push({kind:'근태 직원 미일치',date:r.date,id:r.id,name:r.name,detail:`근태 원본 ${r.row}행 · CE 계획과 사번/이름 불일치`});continue;}if(p.name!==r.name){issues.push({kind:'사번·이름 충돌',date:r.date,id:r.id,name:r.name,detail:`계획 ${p.name}, 근태 ${r.name}`});continue;}
+  if(!p){if((byName.get(r.name)||[]).length)issues.push({kind:'근태 사번 확인',date:r.date,id:r.id,name:r.name,detail:`근태 원본 ${r.row}행 · CE 직원과 사번 불일치`});continue;}if(p.name!==r.name){issues.push({kind:'사번·이름 충돌',date:r.date,id:r.id,name:r.name,detail:`계획 ${p.name}, 근태 ${r.name}`});continue;}
   let k=p.id+'|'+r.date;if(!att.has(k))att.set(k,[]);att.get(k).push(r);}
  let late=[],missingIn=[],missingOut=[],daily=[],summaries=[];
- for(const p of people){let sums={person:p,rest:0,sub:0,annual:0,half:0,other:0,education:0,work:0,late:0,missingIn:0,missingOut:0,penalty:0,dayValues:{},dayStatus:{},restStatus:'',planComplete:true};
+ for(const p of people){let sums={person:p,rest:0,sub:0,annual:0,half:0,other:0,education:0,work:0,late:0,missingIn:0,missingOut:0,dayValues:{},dayStatus:{},restStatus:'',planComplete:true};
   for(let d=1;d<=max;d++){let date=iso(+month.slice(0,4),+month.slice(5),d),value=p.days[date]||'',k=kind(value);if(!value)sums.planComplete=false;
    if(k==='정기휴무')sums.rest++;if(k==='대체휴일')sums.sub++;if(k==='연차')sums.annual+=/반|0\.5/.test(value)?.5:1;if(k==='반차')sums.half+=.5;if(['기타휴가','보상휴가','무급휴무'].includes(k))sums.other++;if(k==='교육')sums.education++;
    let rows=att.get(p.id+'|'+date)||[],ins=rows.map(r=>modified&&r.editin!=null?r.editin:r.checkin).filter(x=>x!=null).sort((a,b)=>a-b),outs=rows.map(r=>modified&&r.editout!=null?r.editout:r.checkout).filter(x=>x!=null).sort((a,b)=>b-a);let tin=ins.length?ins[0]:null,tout=outs.length?outs[0]:null;
@@ -44,8 +44,8 @@ function analyze({people,attendance=[],leaves=[],hours={},month,cutoff,modified=
    sums.work++;let shift=shiftOf(value),basis=hours[normalizeStore(p.store)]?.[shift]??null;
    if(shift&&!hours[normalizeStore(p.store)])issues.push({kind:'점포 시간DB 미일치',date,id:p.id,name:p.name,detail:`${p.store} · ${shift}조 기준시간 없음`});
    if(!shift)issues.push({kind:'근무조 미확정',date,id:p.id,name:p.name,detail:`${value} · 지각 여부는 보류, 출퇴근 누락은 확인`});
-   if(tin==null){let x={type:'출근 미등록',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:null,cout:tout,delta:null,key:'출근 미등록|'+p.id+'|'+date,base:-3};missingIn.push(x);sums.dayValues[date]='출근 미등록';}
-   else {sums.dayValues[date]=formatClock(tin);if(basis!=null&&tin>=basis){let delta=tin-basis;xCheck(delta);let x={type:'지각',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:tin,cout:tout,delta,key:'지각|'+p.id+'|'+date,base:delta<=10?-1:delta<60?-2:-3};late.push(x);}if(tout==null)missingOut.push({type:'퇴근 미등록',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:tin,cout:null,delta:null,key:'퇴근 미등록|'+p.id+'|'+date,base:0});}
+   if(tin==null){let x={type:'출근 미등록',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:null,cout:tout,delta:null,key:'출근 미등록|'+p.id+'|'+date};missingIn.push(x);sums.dayValues[date]='출근 미등록';}
+   else {sums.dayValues[date]=formatClock(tin);if(basis!=null&&tin>=basis){let delta=tin-basis;xCheck(delta);let x={type:'지각',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:tin,cout:tout,delta,key:'지각|'+p.id+'|'+date};late.push(x);}if(tout==null)missingOut.push({type:'퇴근 미등록',date,id:p.id,name:p.name,store:p.store,plan:value,shift,basis,cin:tin,cout:null,delta:null,key:'퇴근 미등록|'+p.id+'|'+date});}
    sums.dayStatus[date]=k;
   }
   if(p.hire&&p.hire.slice(0,7)===month&&p.hire>month+'-01')sums.restStatus='중도입사 · 휴무 확인';
@@ -57,15 +57,12 @@ function analyze({people,attendance=[],leaves=[],hours={},month,cutoff,modified=
   summaries.push(sums);
  }
  function xCheck(d){if(d>500)issues.push({kind:'출근시간 이상',date:'',id:'',name:'',detail:`지각 ${d}분 · 근무조 기준/근무기록 검토`});}
- const byPers=new Map(summaries.map(x=>[x.person.id,x]));let per=new Map();for(let x of late){let s=per.get(x.id)||[];s.push(x);per.set(x.id,s);}
- for(let [id,arr] of per){let s=byPers.get(id);s.late=arr.length;for(let x of arr){x.base=x.delta<=10&&arr.length<=2?0:x.delta<=10?-1:x.delta<60?-2:-3;s.penalty+=x.base;}}
- for(let x of missingIn){let s=byPers.get(x.id);s.missingIn++;s.penalty-=3;}
- let exitBy=new Map();for(let x of missingOut){let s=exitBy.get(x.id)||[];s.push(x);exitBy.set(x.id,s);}
- for(let [id,arr] of exitBy){let s=byPers.get(id);s.missingOut=arr.length;if(arr.length>=3){s.penalty-=arr.length;for(let x of arr)x.base=-1;}}
- const leaveMatches=[];for(let a of leaves){if(a.start>month+'-'+String(monthDays(month)).padStart(2,'0')||a.end<month+'-01')continue;let p=byId.get(a.id);if(!p){let opts=byName.get(a.name)||[];if(!a.id&&opts.length===1)p=opts[0];}if(!p){issues.push({kind:'휴가 신청 직원 미일치',date:a.start,id:a.id,name:a.name,detail:`휴가 원본 ${a.row}행`});continue;}if(p.name!==a.name){issues.push({kind:'휴가 사번·이름 충돌',date:a.start,id:a.id,name:a.name,detail:`계획 ${p.name} / 휴가 ${a.name}`});continue;}leaveMatches.push(a);
-  if(a.qty===0&&/대체|연차|반차/.test(a.kind))issues.push({kind:'휴가 신청 사용개수 0',date:a.start,id:p.id,name:p.name,detail:`${a.kind} 사용개수 0 · 원본 그대로 유지, 임의 1일 변환 금지`});
- }
- return{month,limit,people,summaries,late,missingIn,missingOut,issues,leaves:leaveMatches,dates:Array.from({length:max},(_,i)=>iso(+month.slice(0,4),+month.slice(5),i+1))};
+ const byPers=new Map(summaries.map(x=>[x.person.id,x]));
+ for(const x of late)byPers.get(x.id).late++;
+ for(const x of missingIn)byPers.get(x.id).missingIn++;
+ for(const x of missingOut)byPers.get(x.id).missingOut++;
+ /* CE has no point deductions, warnings or application approval workflow. */
+ return{month,limit,people,summaries,late,missingIn,missingOut,issues,leaves:[],dates:Array.from({length:max},(_,i)=>iso(+month.slice(0,4),+month.slice(5),i+1))};
 }
 return{t,iso,monthDays,dateOf,dayFromHeader,normalizeStore,clock,formatClock,kind,shiftOf,parseRoster,parseHours,parsePlan,parseAttendance,parseLeave,analyze};
 });
