@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ko">
+<head>
+ <meta charset="utf-8" />
+ <meta name="viewport" content="width=device-width, initial-scale=1" />
+ <meta name="theme-color" content="#123c35" />
+ <title>ZENIEL | CE 상담사 월간 근태 마감</title>
+ <link rel="stylesheet" href="style.css?v=1.1.0" />
+ <script defer src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+ <script defer src="core.js?v=1.1.0"></script>
+ <script defer src="app.js?v=1.1.0"></script>
+</head>
+<body>
+<div class="layout">
+ <aside class="sidebar">
+  <div class="brand"><div class="brandmark">Z</div><div><strong>ZENIEL</strong><small>CE / COSTCO</small></div></div>
+  <nav><a class="selected" href="#home">▣ &nbsp;CE 마감</a><a href="#upload">↥ &nbsp;원본 업로드</a><a href="#result">▤ &nbsp;월간 결과</a><a href="#guide">◉ &nbsp;마감 기준</a><a href="../" title="기존 MX 근태관리">↩ &nbsp;기존 MX 프로그램</a></nav>
+  <div class="asidebottom"><span class="dot"></span> 월별 단독 마감<small>이전 달 이월 · DB 저장 없음</small></div>
+ </aside>
+ <main id="home">
+  <div class="topbar"><div><div class="eyebrow">WORKFORCE / CE ATTENDANCE</div><strong>CE 상담사 월간 근태 마감</strong></div><span class="version">CE VERSION 1.1.0</span></div>
+  <div class="content">
+   <section class="hero">
+    <div><span class="eyebrow">MONTHLY WORKFORCE REPORT</span><h1>CE 근태 마감,<br /><em>월 6회 휴무 기준.</em></h1><p>매월 근무계획·근태·연차 데이터를 올리면 CE 상담사만 분리하여 출퇴근 현황과 마감 엑셀을 생성합니다. 이전 달 자료를 다시 넣을 필요는 없습니다.</p><div class="pills"><span>월 정기휴무 6회</span><span>연차·대체휴무 별도</span><span>소명 ‘제외’ 재계산</span></div></div>
+    <div class="heroFlow"><b>CE MONTHLY FLOW</b><div><span>01</span><p>CE 원본 파일 선택<small>근무계획 · 근태 · 연차 · 기준DB</small></p></div><div><span>02</span><p>월별 휴무·근태 검증<small>월 6회 휴무 · 지각 및 누락 감점</small></p></div><div><span>03</span><p>마감 엑셀 다운로드<small>CE · 연차RAW · 근무계획표</small></p></div></div>
+   </section>
+   <section class="metrics" aria-label="분석 요약"><div class="metric"><span>CE 분석 인원</span><b id="peopleStat">—</b><small>해당월 근무계획</small></div><div class="metric"><span>지각 확인</span><b id="lateStat">—</b><small>전체 지각건수</small></div><div class="metric"><span>출퇴근 미등록</span><b id="missingStat">—</b><small>출근 + 퇴근</small></div><div class="metric"><span>검증 필요</span><b id="issuesStat">—</b><small>원본 차이·휴무 기준</small></div></section>
+   <section class="panel" id="upload"><div class="sectionHeading"><div><span class="eyebrow">01 / IMPORT</span><h2>월별 자료 업로드</h2><p>CE 직원 확인을 위해 인력DB 파일 업로드를 권장합니다. 다른 월 기록은 저장하거나 누적하지 않습니다.</p></div><div class="pill small">한 달씩 분석</div></div>
+   <div class="fileGrid">
+    <label class="filebox" for="plan"><span class="num">01</span><strong id="label-plan">매장근무계획관리 <i>필수</i></strong><small>CE 근무계획표 / 웍스스케줄 지원</small><input type="file" id="plan" accept=".xlsx,.xls" /></label>
+    <label class="filebox" for="attendance"><span class="num">02</span><strong id="label-attendance">근태관리 <i>필수</i></strong><small>실제 출근·퇴근·수정시간</small><input type="file" id="attendance" accept=".xlsx,.xls" /></label>
+    <label class="filebox" for="leave"><span class="num">03</span><strong>연차신청현황</strong><small>없으면 연차 교차검증 제외</small><input type="file" id="leave" accept=".xlsx,.xls" /></label>
+    <label class="filebox" for="base"><span class="num">04</span><strong>인력 및 점포별 근무시간</strong><small>CE 인력DB + 영업시간DB · 강력 권장</small><input type="file" id="base" accept=".xlsx,.xls" /></label>
+   </div>
+   <div class="controlGrid"><label>마감월<input id="month" type="month" /></label><label>분석 기준일<input id="cutoff" type="date" /></label></div>
+   <div class="checks"><label><input id="useModified" type="checkbox" checked /> 변경 출퇴근시간이 있으면 우선 적용</label><label><input id="ceOnly" type="checkbox" /> 인력DB가 없어도 근무계획이 <b>CE 전용</b>인 것을 확인함</label></div>
+   <div class="actions"><button id="analyzeBtn" class="primary" type="button">월간 근태 분석 실행</button><button id="downloadBtn" type="button" disabled>CE 마감 엑셀 다운로드 (.xlsx)</button></div><div id="status" class="status" aria-live="polite">마감월과 원본 파일을 선택해 주세요.</div>
+   </section>
+   <section class="panel" id="result"><div class="sectionHeading"><div><span class="eyebrow">02 / REVIEW</span><h2>CE 월간 마감 미리보기</h2><p>정기휴무만 6회 기준으로 판정하며, 대체휴일·연차·반차는 별도 계산합니다.</p></div></div><div id="resultWrap" hidden><div class="tableScroll"><table><thead><tr><th>점포</th><th>이름</th><th>정기휴무</th><th>대체휴일</th><th>연차</th><th>지각</th><th>감점</th><th>휴무 판정</th></tr></thead><tbody id="peopleBody"></tbody></table></div><h3>원본 확인 항목</h3><div id="issuePreview" class="issues"></div></div><div class="empty">분석을 완료하면 직원별 휴무·지각·감점 현황이 표시됩니다.</div></section>
+   <section class="panel rules" id="guide"><div class="sectionHeading"><div><span class="eyebrow">03 / POLICY</span><h2>CE 월간 계산 기준</h2></div></div><div class="ruleGrid"><div><b>정기휴무</b><strong>월 6회</strong><p>‘휴무’만 계산. 연차·대체휴무를 정기휴무 초과로 오인하지 않습니다.</p></div><div><b>10분 이내 지각</b><strong>1~2회 0점</strong><p>전체 지각 3회부터 10분 이내 지각도 각 -1점.</p></div><div><b>그 외 지각</b><strong>11~59분 -2점</strong><p>60분 이상 -3점. 기준시간과 동일한 출근도 지각으로 집계합니다.</p></div><div><b>퇴근 미등록</b><strong>3회부터 감점</strong><p>1~2회 0점. 3회 -3점, 4회 -4점.</p></div></div><p class="footnote">엑셀의 「소명 및 판정」 시트 H열에 <b>제외</b>를 입력하면 감점과 경고장 판단이 재계산됩니다. 중도입사자의 월 6회 휴무 적용 방식은 별도 확정 전까지 ‘확인 필요’로 표기합니다.</p></section>
+   <footer>ZENIEL · CE 상담사 전용 월간 마감 &nbsp; | &nbsp; 직원 원본은 이 웹사이트 서버에 업로드하지 않습니다.</footer>
+  </div>
+ </main>
+</div>
+</body></html>
