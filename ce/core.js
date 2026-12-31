@@ -13,9 +13,10 @@ const formatClock=v=>v==null?'':`${String(Math.floor(v/60)).padStart(2,'0')}:${S
 function kind(v){let s=t(v).replace(/\s/g,'');if(!s)return '미기입';if(/무급휴무/.test(s))return '무급휴무';if(/대체휴일|대체휴무|대휴/.test(s))return '대체휴일';if(/보상휴가/.test(s))return '보상휴가';if(/연차/.test(s))return '연차';if(/반차/.test(s))return '반차';if(/교육|연수/.test(s))return '교육';if(/^휴무|^정기휴무|^주휴/.test(s))return '정기휴무';if(/경조|병가|공가|예비군|휴가/.test(s))return '기타휴가';if(/근무|^[ABCＡＢＣ]조$|순환|파견|지원/.test(s))return '근무';return '기타';}
 function shiftOf(x){let v=t(x),m=v.match(/근무\s*([ABCＡＢＣ])/i)||v.match(/^\s*([ABCＡＢＣ])\s*조/);return m?({'Ａ':'A','Ｂ':'B','Ｃ':'C'}[m[1]]||m[1].toUpperCase()):'';}
 function parseRoster(rows){
+ const validPersonnelId=id=>id.startsWith('E')&&id.length>=5&&[...id.slice(1)].every(ch=>ch>='0'&&ch<='9');
  const out=[];if(!Array.isArray(rows)||!rows.length)return out;
  const header=rows[0]||[];if(!String(header[1]||'').includes('사번')||!String(header[3]||'').includes('부서'))throw Error('기준 파일의 인력 시트는 A 매장명 / B 사번 / C 성명 / D 부서 형식이어야 합니다.');
- for(let i=1;i<rows.length;i++){const r=rows[i]||[],dept=t(r[3]).toUpperCase(),id=t(r[1]),name=t(r[2]),store=t(r[0]);if(dept!=='CE'||!/^E\\d{4,}$/.test(id)||!name||name.includes('추후'))continue;
+ for(let i=1;i<rows.length;i++){const r=rows[i]||[],dept=t(r[3]).toUpperCase(),id=t(r[1]),name=t(r[2]),store=t(r[0]);if(dept!=='CE'||!validPersonnelId(id)||!name||name.includes('추후'))continue;
  if(out.some(p=>p.id===id))throw Error('인력 시트에 동일 CE 사번 중복: '+id);
  out.push({id,name,store,manager:'',region:'',hire:'',groupHire:''});
  }return out;
