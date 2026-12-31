@@ -37,12 +37,13 @@ function readAttendance(workbook){const sh=workbook.Sheets[workbook.SheetNames[0
 function readLeave(workbook){const sh=workbook.Sheets[workbook.SheetNames[0]];if(sh)repairRange(sh);if(!sh)throw Error('연차신청현황 시트가 없습니다.');const rows=XLSX.utils.sheet_to_json(sh,{header:1,defval:'',raw:true});if(!String(rows[0]?.[2]).includes('이름'))throw Error('연차신청현황의 C열 이름 헤더를 확인해주세요.');let data=[];for(let i=1;i<rows.length;i++){let r=rows[i],name=trim(r[2]),start=isoDate(r[6]),end=isoDate(r[7]);if(!name||!start)continue;data.push({id:trim(r[3]),name,start,end:end||start,count:Number(r[8])||0,type:trim(r[9]),status:trim(r[4]),requested:isoDate(r[5]),row:i+1});}return data;}
 function readHours(workbook){let sh=workbook.Sheets['영업시간DB']||workbook.Sheets[workbook.SheetNames[0]];if(sh)repairRange(sh);if(!sh)throw Error('영업시간DB 시트가 없습니다.');const rows=XLSX.utils.sheet_to_json(sh,{header:1,defval:'',raw:true});if(!String(rows[0]?.[0]).includes('점포'))throw Error('영업시간DB의 A열 점포명 헤더를 확인해주세요.');let times={};for(let i=1;i<rows.length;i++){let r=rows[i],store=canonStore(r[0]);if(!store)continue;times[store]={A:asMinutes(r[3]),B:asMinutes(r[4]),C:asMinutes(r[5])};}return times;}
 function readPersonnelRoster(book){
+ const validPersonnelId=id=>id.startsWith('E')&&id.length>=5&&[...id.slice(1)].every(ch=>ch>='0'&&ch<='9');
  const sheet=book?.Sheets?.['인력'];if(!sheet)throw Error('영업시간 DB 파일에 인력 시트가 없습니다. 인력 A=매장명, B=사번, C=성명, D=부서(MX/CE) 형식을 확인해주세요.');
  repairRange(sheet);const rows=XLSX.utils.sheet_to_json(sheet,{header:1,defval:'',raw:true});
  if(!String(rows[0]?.[1]||'').includes('사번')||!String(rows[0]?.[3]||'').includes('부서'))throw Error('인력 시트 열 배치가 다릅니다: A 매장명 / B 사번 / C 성명 / D 부서');
  const roster=new Map();
  for(let i=1;i<rows.length;i++){const r=rows[i]||[],id=trim(r[1]),name=trim(r[2]),dept=trim(r[3]).toUpperCase(),store=trim(r[0]);
- if(!/^E\\d{4,}$/.test(id)||!name||name.includes('추후'))continue;
+ if(!validPersonnelId(id)||!name||name.includes('추후'))continue;
  if(!['MX','CE'].includes(dept))throw Error('인력 시트 '+(i+1)+'행: 부서는 MX 또는 CE로 입력해주세요.');
  if(roster.has(id))throw Error('인력 시트 동일 사번 중복: '+id);
  roster.set(id,{id,name,dept,store});
