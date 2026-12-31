@@ -12,7 +12,14 @@ function clock(v){if(v==null||v==='')return null;if(v instanceof Date)return v.g
 const formatClock=v=>v==null?'':`${String(Math.floor(v/60)).padStart(2,'0')}:${String(v%60).padStart(2,'0')}`;
 function kind(v){let s=t(v).replace(/\s/g,'');if(!s)return '미기입';if(/무급휴무/.test(s))return '무급휴무';if(/대체휴일|대체휴무|대휴/.test(s))return '대체휴일';if(/보상휴가/.test(s))return '보상휴가';if(/연차/.test(s))return '연차';if(/반차/.test(s))return '반차';if(/교육|연수/.test(s))return '교육';if(/^휴무|^정기휴무|^주휴/.test(s))return '정기휴무';if(/경조|병가|공가|예비군|휴가/.test(s))return '기타휴가';if(/근무|^[ABCＡＢＣ]조$|순환|파견|지원/.test(s))return '근무';return '기타';}
 function shiftOf(x){let v=t(x),m=v.match(/근무\s*([ABCＡＢＣ])/i)||v.match(/^\s*([ABCＡＢＣ])\s*조/);return m?({'Ａ':'A','Ｂ':'B','Ｃ':'C'}[m[1]]||m[1].toUpperCase()):'';}
-function parseRoster(rows){const out=[];for(let i=1;i<rows.length;i++){let r=rows[i]||[],g=t(r[0]).toUpperCase();if(g!=='CE')continue;let id=t(r[5]),name=t(r[6]);if(!name)continue;out.push({id,name,store:t(r[4]),manager:t(r[1]),region:t(r[2]),hire:dateOf(r[7]),groupHire:dateOf(r[8])});}return out;}
+function parseRoster(rows){
+ const out=[];if(!Array.isArray(rows)||!rows.length)return out;
+ const header=rows[0]||[];if(!String(header[1]||'').includes('사번')||!String(header[3]||'').includes('부서'))throw Error('기준 파일의 인력 시트는 A 매장명 / B 사번 / C 성명 / D 부서 형식이어야 합니다.');
+ for(let i=1;i<rows.length;i++){const r=rows[i]||[],dept=t(r[3]).toUpperCase(),id=t(r[1]),name=t(r[2]),store=t(r[0]);if(dept!=='CE'||!/^E\\d{4,}$/.test(id)||!name||name.includes('추후'))continue;
+ if(out.some(p=>p.id===id))throw Error('인력 시트에 동일 CE 사번 중복: '+id);
+ out.push({id,name,store,manager:'',region:'',hire:'',groupHire:''});
+ }return out;
+}
 function parseHours(rows){let out={};for(let i=1;i<rows.length;i++){let r=rows[i]||[],store=normalizeStore(r[0]);if(!store)continue;out[store]={A:clock(r[3]),B:clock(r[4]),C:clock(r[5])};}return out;}
 function parsePlan(rows,month,roster=[]){let headerIndex=-1,colDates=[],type='';const max=monthDays(month);
  for(let i=0;i<Math.min(rows.length,8);i++){let row=rows[i]||[],cols=[];row.forEach((v,c)=>{let d=dayFromHeader(v,month);if(d>=1&&d<=max&&c>=4)cols.push([c,d]);});if(cols.length>=Math.min(max,7)){headerIndex=i;colDates=cols;type=(t(row[1]).includes('사번')&&t(row[3]).includes('이름'))?'standard':(t(row[3]).includes('성명')?'works':'unknown');break;}}
