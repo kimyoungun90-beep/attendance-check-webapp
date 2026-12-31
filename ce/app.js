@@ -97,8 +97,8 @@ function buildCEAlignedLeave(wb,d){
 }
 function makeWorkbook(){let d=last.data,m=d.month,wb=XLSX.utils.book_new();const scored=[...d.late,...d.missingIn,...d.missingOut].sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name,'ko')||a.type.localeCompare(b.type,'ko'));
  const max=Math.max(6,5+scored.length),R=c=>`'소명 및 판정'!$${c}$6:$${c}$${max}`,count=(type,addr)=>`COUNTIFS(${R('A')},"${type}",${R('C')},${addr},${R('H')},"<>제외")`;
- const rs=scored.map(x=>[x.type,x.date,x.id,x.name,x.store,`${x.plan} / ${CE.formatClock(x.basis)} → ${CE.formatClock(x.cin)}`,x.key,'','자동판정',x.base,x.base,'확인자(H열)에 제외 입력 시 즉시 전체 재계산']);
- const review=addSheet(wb,'소명 및 판정',['구분','발생일','사번','이름','점포','계획/실제','고유키','확인자','반영상태','기본감점','최종감점','입력 안내'],rs,[18,14,15,14,19,35,40,16,19,13,14,38],'확인자 H열에 "제외" 입력 → 해당 건 감점 0점 + 동일인 월 전체 지각 건수 재산정. L열에 소명 사유를 입력하세요.');
+ const rs=scored.map(x=>[x.type,x.date,x.id,x.name,x.store,`${x.plan} / ${CE.formatClock(x.basis)} → ${CE.formatClock(x.cin)}`,x.key,'','자동판정',x.base,x.base,'확인자(H열)에 제외 입력 시 즉시 전체 재계산','']);
+ const review=addSheet(wb,'소명 및 판정',['구분','발생일','사번','이름','점포','계획/실제','고유키','확인자','반영상태','기본감점','최종감점','입력 안내','소명사유'],rs,[18,14,15,14,19,35,40,16,19,13,14,38,40],'확인자 H열에 "제외" 입력 → 해당 건 감점 0점 + 동일인 월 전체 지각 건수 재산정. M열에 소명 사유를 입력하세요.');
  review['!cols'][6].hidden=true;for(let i=0;i<rs.length;i++){let row=i+6,x=scored[i],effectiveLate=count('지각',`C${row}`),effectiveOut=count('퇴근 미등록',`C${row}`);
  formula(review,`I${row}`,`IF(H${row}="제외","감점 제외",IF(H${row}="무단결근 확정","무단결근 확정","자동판정"))`,'자동판정',true);
  formula(review,`K${row}`,`IF(H${row}="제외",0,IF(A${row}="퇴근 미등록",IF(${effectiveOut}>=3,-1,0),IF(A${row}="지각",IF(AND(J${row}=-1,${effectiveLate}<3),0,J${row}),IF(AND(A${row}="출근 미등록",H${row}="무단결근 확정"),-20,J${row}))))`,x.base);
