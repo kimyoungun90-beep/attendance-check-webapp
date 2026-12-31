@@ -15,8 +15,9 @@ async function analyzeClick(){if(typeof XLSX==='undefined'){status('엑셀 라�
  $('analyzeBtn').disabled=true;status('원본 파일을 읽고 CE 인력을 검증하고 있습니다…');const m=$('month').value;if(!/^\d{4}-\d{2}$/.test(m))throw Error('분석할 연·월을 선택해 주세요.');
 
  const [p,a,b]=await Promise.all([workbookOf('plan',true),workbookOf('attendance',true),workbookOf('base',true)]);
- const roster=CE.parseRoster(rowsAt(b,'인력DB')),hours=CE.parseHours(rowsAt(b,'영업시간DB'));
- if(!roster.length)throw Error('인력 및 점포별 근무시간 파일의 인력DB에서 CE 직원을 찾지 못했습니다.');
+ if(!b.Sheets['인력'])throw Error('영업시간 DB 파일에서 "인력" 시트를 찾지 못했습니다. A~D열에 CE 직원 사번/이름/부서를 입력해 주세요.');
+ const roster=CE.parseRoster(rowsAt(b,'인력')),hours=CE.parseHours(rowsAt(b,'영업시간DB'));
+ if(!roster.length)throw Error('인력 시트 D열에서 CE가 지정된 실제 직원이 아직 없습니다. CE 사번·성명을 등록한 뒤 마감할 수 있습니다.');
  if(!Object.keys(hours).length)throw Error('인력 및 점포별 근무시간 파일의 영업시간DB가 비어 있습니다.');
  const plan=CE.parsePlan(firstRows(p),m,roster);
  const attendance=CE.parseAttendance(firstRows(a));
