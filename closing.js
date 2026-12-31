@@ -69,7 +69,9 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
   const noted=priorNotes.get(id),existing=mx['BU'+row]?.v;
   if(noted){
    const current=typeof existing==='string'?existing.trim():'';
-   mxChanges['BU'+row]=!current?noted:(current.includes(noted)?current:noted+'\\n'+current);
+   const combined=!current?noted:(current.includes(noted)?current:noted+'\n'+current);
+   mxChanges['BU'+row]=combined;
+   lastChecks.push([month,p.store,id,p.name,'BU',current,combined,'전월 비고 이월','동일 사번 기준 원문 유지']);
   }
  }else mxChanges['BU'+row]='';
  // All BC~BQ count fields derive from current month's displayed MX daily cells.
