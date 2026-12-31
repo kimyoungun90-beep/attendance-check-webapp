@@ -21,6 +21,27 @@ function replaceCells(source,changes,keepFormulas={}){
 }
 
 function sourceRows(original,rows){const prototypes=[...original.matchAll(/<row\b([^>]*\br="([0-9]+)"[^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)];const styles=new Map();for(const m of prototypes)for(const c of(m[3]||'').matchAll(/<c\b([^>]*\br="([A-Z]+)[0-9]+"[^>]*)/g))if(!styles.has(c[2]))styles.set(c[2],c[1].match(/\bs="([0-9]+)"/)?.[1]);const data=rows.map((row,i)=>{const r=i+1,proto=prototypes[Math.min(i,prototypes.length-1)]?.[1]||'',attrs=proto.replace(/\s(?:r|spans)="[^"]*"/g,'').replace(/\/\s*$/,'');return `<row r="${r}"${attrs}>${row.map((v,j)=>cellXML(col(j)+r,v??'',styles.get(col(j))?` s="${styles.get(col(j))}"`:'')).join('')}</row>`;}).join('');return original.replace(/<sheetData\b[^>]*>[\s\S]*?<\/sheetData>/,`<sheetData>${data}</sheetData>`).replace(/<dimension\b[^>]*\/>/,`<dimension ref="A1:${col(Math.max(...rows.map(r=>r.length))-1)}${rows.length}"/>`);}
+function appendAuditSheet(input,rows) {
+ const z=fflate.unzipSync(new Uint8Array(input));
+ let wb=text(z['xl/workbook.xml']),rels=text(z['xl/_rels/workbook.xml.rels']),types=text(z['[Content_Types].xml']);
+ if(wb.includes('name="마감 수량 검증"'))return input;
+ const sheetIds=[...wb.matchAll(/sheetId="([0-9]+)"/g)].map(m=>+m[1]);
+ const relIds=[...rels.matchAll(/Id="rId([0-9]+)"/g)].map(m=>+m[1]);
+ const physical=Object.keys(z).map(x=>x.match(/^xl\/worksheets\/sheet([0-9]+)[.]xml$/)).filter(Boolean).map(x=>+x[1]);
+ const id=Math.max(0,...sheetIds)+1,rId='rId'+(Math.max(0,...relIds)+1),sheetNo=Math.max(0,...physical)+1;
+ const sheetPath='xl/worksheets/sheet'+sheetNo+'.xml';
+ const lines=[['마감월','점포','사번','성명','열','원본값','재계산값','검증 판정','확인 사항'],...(rows||[])];
+ const content=lines.map((list,i)=>'<row r="'+(i+1)+'">'+list.map((v,j)=>cellXML(col(j)+(i+1),v??'')).join('')+'</row>').join('');
+ const width=[15,20,17,16,10,16,17,23,63];
+ const colXML=width.map((w,i)=>'<col min="'+(i+1)+'" max="'+(i+1)+'" width="'+w+'" customWidth="1"/>').join('');
+ const worksheet='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:I'+lines.length+'"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>'+colXML+'</cols><sheetData>'+content+'</sheetData><autoFilter ref="A1:I'+lines.length+'"/></worksheet>';
+ if(!wb.includes('</sheets>')||!rels.includes('</Relationships>')||!types.includes('</Types>'))throw Error('마감 검증시트 추가 대상 통합문서 구조를 확인해주세요.');
+ wb=wb.replace('</sheets>','<sheet name="마감 수량 검증" sheetId="'+id+'" r:id="'+rId+'"/></sheets>');
+ rels=rels.replace('</Relationships>','<Relationship Id="'+rId+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet'+sheetNo+'.xml"/></Relationships>');
+ types=types.replace('</Types>','<Override PartName="/'+sheetPath+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>');
+ z['xl/workbook.xml']=bytes(wb);z['xl/_rels/workbook.xml.rels']=bytes(rels);z['[Content_Types].xml']=bytes(types);z[sheetPath]=bytes(worksheet);
+ return fflate.zipSync(z,{level:6});
+}
 function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual=true,previousWorkbook=null){
  const A=window.CostcoAnalyzer,W=window.ZenielWorkspace,month=result.month,d=state.months[month],zip=fflate.unzipSync(new Uint8Array(templateBytes));
  if(!template.Sheets.MX||!template.Sheets.Sheet3||!template.Sheets.sheet1)throw Error('MX, Sheet3, sheet1이 있는 제공된 마감 완성본을 선택하세요.');
@@ -105,10 +126,10 @@ function buildClosing(template,templateBytes,state,result,sourceBooks,keepManual
  if(name==='연차RAW'){const oldXML=text(zip[paths[name]]);for(const m of oldXML.matchAll(/<c\b([^>]*\br="([A-Z]+[0-9]+)"[^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){const formula=(m[3]||'').match(/<f\b[^>]*(?:\/>|>[\s\S]*?<\/f>)/)?.[0];if(!formula)continue;const address=m[2],re=new RegExp(`<c\\b([^>]*\\br="${address}"[^>]*)(?:\\/>|>([\\s\\S]*?)<\\/c>)`);updated=updated.replace(re,(full,attrs,body='')=>`<c${attrs.replace(/\st="[^"]*"/g,'')}>${formula}${body.match(/<v>[\s\S]*?<\/v>/)?.[0]||'<v>0</v>'}</c>`);}}
  zip[paths[name]]=bytes(updated);}}
  zip['xl/workbook.xml']=bytes(wbXML.replace(/<calcPr\b[^>]*\/>/,'<calcPr calcId="191029" calcMode="auto" fullCalcOnLoad="0" forceFullCalc="0" calcOnSave="1"/>'));
- return window.ZenielWeeklyLayout.applyWeeks(window.ZenielXlsxPerformance.optimize(fflate.zipSync(zip,{level:6})).bytes,month);
+ const combined=window.ZenielWeeklyLayout.applyWeeks(window.ZenielXlsxPerformance.optimize(fflate.zipSync(zip,{level:6})).bytes,month);return appendAuditSheet(combined,lastChecks);
 }
 function init(){const holder=document.createElement('div');holder.className='closing-controls';holder.innerHTML='<label>마감 기준 양식 (기존 완성본)<br><input id="fileTemplate" type="file" accept=".xlsx"><small>원본 서식·수식을 그대로 사용합니다. 인원 변경 시 최신 양식을 선택하세요.</small></label><label>전월 마감 파일 (BU 비고 이월용)<br><input id="filePriorClosing" type="file" accept=".xlsx"><small>전월 마감 엑셀을 넣으면 사번 기준으로 비고를 가져옵니다.</small></label><label><input id="keepManual" type="checkbox" checked> 같은 월의 기존 수기 보정 유지</label><button id="closingDownload" class="btn btn-primary">마감용 엑셀 다운로드 ↧</button><small id="closingStatus" role="status">분석 완료 후 기준 양식을 선택해 다운로드하세요. 다른 월에는 기존 수기값을 비워둡니다.</small>';$('report').querySelector('.section-header').after(holder);
- $('closingDownload').onclick=async()=>{const b=$('closingDownload');try{const A=window.CostcoAnalyzer,r=A.getResult(),state=A.getState();if(!r)throw Error('먼저 월별 근태 분석을 실행하세요.');const file=$('fileTemplate').files[0];if(!file)throw Error('제공한 마감 완성본을 기준 양식으로 선택하세요.');b.disabled=true;$('closingStatus').textContent='원본 양식에 월별 자료를 반영하고 있습니다…';const buffer=await file.arrayBuffer(),template=XLSX.read(buffer,{type:'array',cellStyles:true}),books={};for(const id of ['filePlan','fileLeave','fileHours'])books[id]=await A.readFile($(id).files[0]);const priorFile=$('filePriorClosing').files?.[0];const prior=priorFile?XLSX.read(await priorFile.arrayBuffer(),{type:'array',cellStyles:true}):null;const output=buildClosing(template,buffer,state,r,books,$('keepManual').checked,prior);window.ZenielWorkspace.saveBlob(new Blob([output],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`ZENIEL_코스트코_마감_${r.month.replace('-','')}.xlsx`);$('closingStatus').textContent='마감 파일을 생성했습니다. 수기 확인란과 대체휴무 기준을 확인한 뒤 최종 마감하세요.';}catch(e){$('closingStatus').textContent='생성 실패: '+e.message;}finally{b.disabled=false;}};
+ $('closingDownload').onclick=async()=>{const b=$('closingDownload');try{const A=window.CostcoAnalyzer,r=A.getResult(),state=A.getState();if(!r)throw Error('먼저 월별 근태 분석을 실행하세요.');const file=$('fileTemplate').files[0];if(!file)throw Error('제공한 마감 완성본을 기준 양식으로 선택하세요.');b.disabled=true;$('closingStatus').textContent='원본 양식에 월별 자료를 반영하고 있습니다…';const buffer=await file.arrayBuffer(),template=XLSX.read(buffer,{type:'array',cellStyles:true}),books={};for(const id of ['filePlan','fileLeave','fileHours'])books[id]=await A.readFile($(id).files[0]);const priorFile=$('filePriorClosing').files?.[0];const prior=priorFile?XLSX.read(await priorFile.arrayBuffer(),{type:'array',cellStyles:true}):null;const output=buildClosing(template,buffer,state,r,books,$('keepManual').checked,prior);window.ZenielWorkspace.saveBlob(new Blob([output],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}),`ZENIEL_코스트코_마감_${r.month.replace('-','')}.xlsx`);$('closingStatus').textContent='마감 파일 생성 완료 · BC~BQ 전수 검증표 '+lastChecks.length+'행 포함. BE 발생 기준 수기 확인 후 최종 마감하세요.';}catch(e){$('closingStatus').textContent='생성 실패: '+e.message;}finally{b.disabled=false;}};
 }
-window.ZenielClosing={buildClosing,replaceCells,sourceRows};document.addEventListener('DOMContentLoaded',init);
+window.ZenielClosing={buildClosing,replaceCells,sourceRows,getLastChecks:()=>lastChecks};document.addEventListener('DOMContentLoaded',init);
 })();
