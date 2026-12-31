@@ -11,10 +11,10 @@ function replaceCells(source,changes,keepFormulas={}){
  const cellPattern=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;
  const result=source.replace(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g,(full,attrs,body='')=>{
   const row=Number(attrs.match(/\br="([0-9]+)"/)?.[1]),pending=byRow.get(row);if(!pending)return full;byRow.delete(row);
-  const cells=[];for(const match of body.matchAll(cellPattern)){const address=match[1].match(/\br="([A-Z]+[0-9]+)"/)?.[1];if(!address){cells.push({col:-1,xml:match[0]});continue;}let cell=match[0];if(pending.has(address)){const value=pending.get(address);pending.delete(address);const formula=keepFormulas[address]?(match[2]||'').match(/<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/)?.[0]:'';const clean=match[1].replace(/\s(?:r|t)="[^"]*"/g,'').replace(/\/\s*$/,'');cell=formula?`<c r="${address}"${clean}${typeof value==='number'?'':' t="str"'}>${formula}<v>${xml(value)}</v></c>`:cellXML(address,value,clean);}
+  const cells=[];for(const match of body.matchAll(cellPattern)){const address=match[1].match(/\br="([A-Z]+[0-9]+)"/)?.[1];if(!address){cells.push({col:-1,xml:match[0]});continue;}let cell=match[0];if(pending.has(address)){const value=pending.get(address);pending.delete(address);const policy=keepFormulas[address];const formula=typeof policy==='string'?'<f>'+xml(policy)+'</f>':(policy?(match[2]||'').match(/<f\b[^>]*?(?:\/>|>[\s\S]*?<\/f>)/)?.[0]:'');const clean=match[1].replace(/\s(?:r|t)="[^"]*"/g,'').replace(/\/\s*$/,'');cell=formula?`<c r="${address}"${clean}${typeof value==='number'?'':' t="str"'}>${formula}<v>${xml(value)}</v></c>`:cellXML(address,value,clean);}
    cells.push({col:XLSX.utils.decode_cell(address).c,xml:cell});
   }
-  for(const [address,value]of pending)cells.push({col:XLSX.utils.decode_cell(address).c,xml:cellXML(address,value)});
+  for(const [address,value]of pending){const f=typeof keepFormulas[address]==='string'?keepFormulas[address]:'';cells.push({col:XLSX.utils.decode_cell(address).c,xml:cellXML(address,value,'',f)});}
   cells.sort((a,b)=>a.col-b.col);const extras=body.replace(cellPattern,'');return `<row${attrs.replace(/\/\s*$/,'')}>${cells.map(c=>c.xml).join('')}${extras}</row>`;
  });
  if(byRow.size)throw Error('마감 양식에 필요한 행이 없습니다: '+[...byRow.keys()].join(', '));return result;
